@@ -1,4 +1,3 @@
-﻿using System.Diagnostics;
 using Silk.NET.SDL;
 
 namespace TheAdventure;
@@ -7,24 +6,13 @@ public static class Program
 {
     public static void Main()
     {
-        var sdl = new Sdl(new SdlContext());
+        var highScoreStore = new JsonFileStore<HighScoreData>(
+            Path.Combine(AppContext.BaseDirectory, "crypt-crawl-save.json"));
+        var highScore = highScoreStore.LoadAsync(new HighScoreData(0)).GetAwaiter().GetResult();
 
-        UInt64 framesRenderedCounter = 0;
-        var timer = new Stopwatch();
-
-        ReadOnlySpan<byte> keyboardState;
-        unsafe
-        {
-            keyboardState = new(sdl.GetKeyboardState(null), (int)KeyCode.Count);
-        }
-
-        Span<byte> mouseButtonStates = stackalloc byte[(int)MouseButton.Count];
-
-        var ev = new Event();
-
-        var sdlInitResult = sdl.Init(Sdl.InitVideo | Sdl.InitAudio | Sdl.InitEvents | Sdl.InitTimer | Sdl.InitGamecontroller |
-                                     Sdl.InitJoystick);
-        if (sdlInitResult < 0)
+        using var context = new SdlContext();
+        var sdl = new Sdl(context);
+        if (sdl.Init(Sdl.InitVideo | Sdl.InitEvents | Sdl.InitTimer) < 0)
         {
             throw new InvalidOperationException("Failed to initialize SDL.");
         }
@@ -33,20 +21,17 @@ public static class Program
         unsafe
         {
             window = (IntPtr)sdl.CreateWindow(
-                "The Adventure", Sdl.WindowposUndefined, Sdl.WindowposUndefined, 800, 800,
-                (uint)WindowFlags.Resizable | (uint)WindowFlags.AllowHighdpi
-            );
+                "Crypt Crawl",
+                Sdl.WindowposCentered,
+                Sdl.WindowposCentered,
+                800,
+                800,
+                (uint)WindowFlags.Resizable | (uint)WindowFlags.AllowHighdpi);
+        }
 
-            if (window == IntPtr.Zero)
-            {
-                var ex = sdl.GetErrorAsException();
-                if (ex != null)
-                {
-                    throw ex;
-                }
-
-                throw new Exception("Failed to create window.");
-            }
+        if (window == IntPtr.Zero)
+        {
+            throw CreateSdlException(sdl, "Failed to create the SDL window.");
         }
 
         IntPtr renderer;
@@ -58,179 +43,36 @@ public static class Program
 
         if (renderer == IntPtr.Zero)
         {
-            var ex = sdl.GetErrorAsException();
-            if (ex != null)
-            {
-                throw ex;
-            }
-
-            throw new Exception("Failed to create renderer.");
-        }
-
-        var startX = 100;
-        var startY = 100;
-        var endX = 200;
-        var endY = 200;
-
-        bool quit = false;
-        while (!quit)
-        {
-            while (sdl.PollEvent(ref ev) != 0)
-            {
-                if (ev.Type == (uint)EventType.Quit)
-                {
-                    quit = true;
-                    break;
-                }
-
-                switch (ev.Type)
-                {
-                    case (uint)EventType.Windowevent:
-                    {
-                        switch (ev.Window.Event)
-                        {
-                            case (byte)WindowEventID.Shown:
-                            case (byte)WindowEventID.Exposed:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.Hidden:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.Moved:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.SizeChanged:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.Minimized:
-                            case (byte)WindowEventID.Maximized:
-                            case (byte)WindowEventID.Restored:
-                                break;
-                            case (byte)WindowEventID.Enter:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.Leave:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.FocusGained:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.FocusLost:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.Close:
-                            {
-                                break;
-                            }
-                            case (byte)WindowEventID.TakeFocus:
-                            {
-                                unsafe
-                                {
-                                    sdl.SetWindowInputFocus(sdl.GetWindowFromID(ev.Window.WindowID));
-                                }
-
-                                break;
-                            }
-                        }
-
-                        break;
-                    }
-
-                    case (uint)EventType.Fingermotion:
-                    {
-                        break;
-                    }
-
-                    case (uint)EventType.Mousemotion:
-                    {
-                        if (keyboardState[(byte)KeyCode.LShift] > 0)
-                        {
-                            endX = ev.Motion.X;
-                            endY = ev.Motion.Y;
-                        }
-                        else
-                        {
-                            startX = ev.Motion.X;
-                            startY = ev.Motion.Y;
-                        }
-
-                        break;
-                    }
-
-                    case (uint)EventType.Fingerdown:
-                    {
-                        mouseButtonStates[(byte)MouseButton.Primary] = 1;
-                        break;
-                    }
-                    case (uint)EventType.Mousebuttondown:
-                    {
-                        mouseButtonStates[ev.Button.Button] = 1;
-                        break;
-                    }
-
-                    case (uint)EventType.Fingerup:
-                    {
-                        mouseButtonStates[(byte)MouseButton.Primary] = 0;
-                        break;
-                    }
-
-                    case (uint)EventType.Mousebuttonup:
-                    {
-                        mouseButtonStates[ev.Button.Button] = 0;
-                        break;
-                    }
-
-                    case (uint)EventType.Mousewheel:
-                    {
-                        break;
-                    }
-
-                    case (uint)EventType.Keyup:
-                    {
-                        break;
-                    }
-
-                    case (uint)EventType.Keydown:
-                    {
-                        Console.WriteLine($"Key down: {(KeyCode)ev.Key.Keysym.Scancode}");
-                        break;
-                    }
-                }
-            }
-
-            var elapsed = timer.Elapsed;
-            timer.Restart();
-
-            // game.render(renderer, RenderEvent{ elapsed, framesRenderedCounter++ });
             unsafe
             {
-                var r = (Renderer *)renderer;
-
-                sdl.SetRenderDrawColor(r, 255, 255, 255, 255);
-                sdl.RenderClear(r);
-
-                sdl.SetRenderDrawColor(r, 255, 0, 0, 255);
-                sdl.RenderDrawLine(r, startX, startY, endX, endY);
-
-                sdl.RenderPresent(r);
+                sdl.DestroyWindow((Window*)window);
             }
 
-            ++framesRenderedCounter;
+            throw CreateSdlException(sdl, "Failed to create the SDL renderer.");
         }
 
-        unsafe
+        try
         {
-            sdl.DestroyWindow((Window*)window);
-        }
+            var game = new CryptCrawlGame(highScore.BestScore);
+            var renderer2D = new SdlGameRenderer(sdl, renderer);
+            var loop = new GameLoop(sdl, window, game, renderer2D, highScoreStore);
 
-        sdl.Quit();
+            loop.Run();
+        }
+        finally
+        {
+            unsafe
+            {
+                sdl.DestroyRenderer((Renderer*)renderer);
+                sdl.DestroyWindow((Window*)window);
+            }
+
+            sdl.Quit();
+        }
+    }
+
+    private static Exception CreateSdlException(Sdl sdl, string fallbackMessage)
+    {
+        return (Exception?)sdl.GetErrorAsException() ?? new InvalidOperationException(fallbackMessage);
     }
 }
